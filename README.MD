@@ -233,3 +233,4 @@ az cognitiveservices account purge --name <ai-account> --resource-group compute-
 ## License
 
 Proprietary. All rights reserved.
+
