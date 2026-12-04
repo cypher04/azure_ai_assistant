@@ -24,7 +24,6 @@
     "AI Search",
     "Azure OpenAI"
   ],
-  "diagram": "docs/architecture.svg",
   "highlights": [
     "GitLab CI/CD signs in to Azure with workload identity federation (OIDC)",
     "No API keys: every service call uses Entra ID and RBAC",
