@@ -53,10 +53,11 @@
       "value": "Retrieval-augmented generation"
     }
   ],
+
   "code": {
-    "host": "github",
-    "url": "https://github.com/cypher04/azure_ai_assistant",
-    "public": true
+  "host": "gitlab",
+  "url": "https://gitlab.com/cypher04-group/azure_ai_assistant",
+  "public": true
   },
   "status": "Shipped"
 }
