@@ -1,0 +1,63 @@
+{
+  "name": "Private AI Document Assistant",
+  "slug": "ai-document-assistant",
+  "summary": "A retrieval-augmented assistant that answers questions only from your own documents, on Azure OpenAI and AI Search, with no keys or stored credentials.",
+  "category": "AI on Azure",
+  "problem": "Teams want answers from their own documents without sending data to public tools or storing API keys and cloud credentials in pipelines and apps.",
+  "stack": [
+    "Terraform",
+    "Azure",
+    "Python",
+    "GitLab CI/CD"
+  ],
+  "services": [
+    "Azure OpenAI",
+    "Azure AI Search",
+    "Azure App Service",
+    "Azure Blob Storage",
+    "Azure Firewall",
+    "Private Endpoints",
+    "Entra ID"
+  ],
+  "flow": [
+    "Blob Storage",
+    "AI Search",
+    "Azure OpenAI"
+  ],
+  "diagram": "docs/architecture.svg",
+  "highlights": [
+    "GitLab CI/CD signs in to Azure with workload identity federation (OIDC)",
+    "No API keys: every service call uses Entra ID and RBAC",
+    "Hybrid keyword and vector search over a chunked document index",
+    "Answers cite their sources and say so when the documents don't know",
+    "Three Terraform stacks with separate state and least-privilege identities"
+  ],
+  "decisions": [
+    {
+      "title": "Workload identity federation for the pipeline",
+      "why": "GitLab mints a short-lived OIDC token per job and Entra ID exchanges it, so no Azure secret is stored in GitLab or the repo."
+    },
+    {
+      "title": "Separate management and data roles",
+      "why": "Each identity gets only what it needs: Terraform, app deploy and ingestion, and the web app's managed identity each hold different roles."
+    },
+    {
+      "title": "The identity stack is applied by a human, never by CI",
+      "why": "It grants the pipeline its access, so letting the pipeline rewrite it would be circular."
+    }
+  ],
+  "scalability": "Retrieval-augmented generation scales with App Service scale-out, AI Search replicas and partitions, Azure OpenAI capacity).",
+  "cost_monthly_gbp": null,
+  "facts": [
+    {
+      "label": "Pattern",
+      "value": "Retrieval-augmented generation"
+    }
+  ],
+  "code": {
+    "host": "github",
+    "url": "https://github.com/cypher04/azure_ai_assistant",
+    "public": true
+  },
+  "status": "Shipped"
+}
