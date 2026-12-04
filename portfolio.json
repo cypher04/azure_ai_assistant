@@ -47,7 +47,7 @@
     }
   ],
   "scalability": "Retrieval-augmented generation scales with App Service scale-out, AI Search replicas and partitions, Azure OpenAI capacity).",
-  "cost_monthly_gbp": null,
+  "cost_monthly_gbp": 210,
   "facts": [
     {
       "label": "Pattern",
