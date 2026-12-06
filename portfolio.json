@@ -47,11 +47,15 @@
   ],
   "scalability": "Retrieval-augmented generation scales with App Service scale-out, AI Search replicas and partitions, Azure OpenAI capacity).",
   "cost_monthly_gbp": 210,
+  "budget_monthly_gbp": 300,
+  "cost_biggest_line": "Azure AI Search, £189",
+  "pipeline": { "host": "gitlab", "url": "https://gitlab.com/cypher04-group/azure_ai_assistant", "stages": ["validate", "plan", "apply", "app-deploy", "ingest", "destroy"] },
+  "monitoring": { "image": "docs/<your-screenshot>.png", "alt": "<what the screenshot shows, 20–300 chars>", "caption": "Coming soon" },
+  "checks": [
+    { "check": "terraform fmt · validate", "result": "Passed", "pass": true }
+  ],
   "facts": [
-    {
-      "label": "Pattern",
-      "value": "Retrieval-augmented generation"
-    }
+    { "label": "Pattern", "value": "Retrieval-augmented generation", "note": "question → search → grounded answer with citations" }
   ],
 
   "code": {
@@ -59,5 +63,79 @@
   "url": "https://gitlab.com/cypher04-group/azure_ai_assistant",
   "public": true
   },
-  "status": "Shipped"
+  "status": "Shipped",
+
+  "architecture": {
+    "entry": "Users · HTTPS",
+    "zone": "vnet · private endpoints, no public data access",
+    "groups": [
+      {
+        "label": "Web app",
+        "nodes": [
+          {
+            "id": "web",
+            "name": "Azure App Service",
+            "detail": "Python web app · managed identity",
+            "kind": "app",
+            "icon": "app",
+            "resource": "azurerm_linux_web_app",
+            "what": "Serves the assistant. It takes a question, finds the matching passages, and asks the model to answer only from them, citing its sources.",
+            "why": "It signs in to every service with its managed identity, so there are no API keys in the app or its settings."
+          }
+        ]
+      },
+      {
+        "label": "Retrieval and generation",
+        "note": "question → search → grounded answer with citations",
+        "nodes": [
+          {
+            "id": "search",
+            "name": "Azure AI Search",
+            "detail": "hybrid keyword + vector index",
+            "kind": "data",
+            "icon": "search",
+            "resource": "azurerm_search_service",
+            "what": "Holds a chunked index of the documents and returns the best passages for each question, using keyword and vector search together.",
+            "why": "Hybrid search finds both exact terms and meaning, so the model gets the right passages to answer from."
+          },
+          {
+            "id": "openai",
+            "name": "Azure OpenAI",
+            "detail": "chat + embeddings · Entra ID only",
+            "kind": "data",
+            "icon": "ai",
+            "resource": "azurerm_cognitive_account",
+            "what": "Creates the embeddings for the index and writes the answer from the retrieved passages.",
+            "why": "The model stays inside Azure and is reached with Entra ID and RBAC, never with a key."
+          },
+          {
+            "id": "blob",
+            "name": "Azure Blob Storage",
+            "detail": "source documents · private endpoint",
+            "kind": "data",
+            "icon": "storage",
+            "resource": "azurerm_storage_account",
+            "what": "Stores the source documents that are chunked and indexed.",
+            "why": "The documents never leave your own storage account, and it is reachable only over a private endpoint."
+          }
+        ]
+      },
+      {
+        "label": "Identity and network",
+        "nodes": [
+          {
+            "id": "entra",
+            "name": "Entra ID",
+            "detail": "RBAC · OIDC for GitLab CI/CD",
+            "kind": "edge",
+            "icon": "identity",
+            "what": "Signs in the web app, the ingestion job and the pipeline. GitLab CI/CD gets a short-lived token per job through workload identity federation.",
+            "why": "No Azure secret is stored in GitLab or the repo, and each identity holds only the roles it needs."
+          }
+          
+        ]
+      }
+    ],
+    "selected": "web"
+  }
 }
