@@ -55,7 +55,7 @@
     { "check": "terraform fmt · validate", "result": "Passed", "pass": true }
   ],
   "facts": [
-    { "label": "Pattern", "value": "Retrieval-augmented generation", "note": "question → search → grounded answer with citations" }
+    { "label": "Pattern", "value": "Retrieval-augmented generation", "note": "question → search → grounded answer" }
   ],
 
   "code": {
