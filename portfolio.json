@@ -1,22 +1,23 @@
 {
   "name": "Private AI Document Assistant",
   "slug": "ai-document-assistant",
-  "summary": "A retrieval-augmented assistant that answers questions only from your own documents, on Azure OpenAI and AI Search, with no keys or stored credentials.",
+  "summary": "A retrieval-augmented assistant that answers questions only from your own documents, on Azure OpenAI and AI Search, with no API keys or stored credentials.",
   "category": "AI on Azure",
-  "problem": "Teams want answers from their own documents without sending data to public tools or storing API keys and cloud credentials in pipelines and apps.",
+  "problem": "Teams want quick answers from their own documents, but a general chatbot can make answers up, and API keys for AI services tend to get copied into code and pipelines. This assistant answers only from the documents you upload, cites them, and says so when they don't hold the answer, with no API keys or stored credentials anywhere.",
   "stack": [
     "Terraform",
-    "Azure",
     "Python",
+    "FastAPI",
     "GitLab CI/CD"
   ],
   "services": [
+    "Azure App Service",
     "Azure OpenAI",
     "Azure AI Search",
-    "Azure App Service",
     "Azure Blob Storage",
-    "Azure Firewall",
+    "Virtual Network",
     "Private Endpoints",
+    "Private DNS",
     "Entra ID"
   ],
   "flow": [
@@ -24,6 +25,166 @@
     "AI Search",
     "Azure OpenAI"
   ],
+  "architecture": {
+    "resource_group": "4 resource groups · networking, compute, database, app",
+    "zone": "ai-spoke-vnet · 10.2.0.0/16 · hub and spoke",
+    "services": "Azure services",
+    "edge": [
+      {
+        "id": "users",
+        "name": "Users",
+        "detail": "HTTPS",
+        "kind": "edge",
+        "icon": "user",
+        "what": "People asking questions about their own documents in the single-page UI.",
+        "why": "The documents are theirs: answers come only from what they uploaded, with sources cited."
+      },
+      {
+        "id": "entra",
+        "name": "Microsoft Entra ID",
+        "detail": "OIDC · RBAC",
+        "kind": "edge",
+        "icon": "identity",
+        "what": "Issues tokens to the web app's managed identity and exchanges GitLab's per-job OIDC token for the pipeline's service principals.",
+        "why": "No Azure credentials are stored in GitLab or in the repository, and the app holds no API keys.",
+        "identity": "Terraform SP, app SP (deploy and ingestion), web app managed identity"
+      },
+      {
+        "id": "gitlab",
+        "name": "GitLab CI/CD",
+        "detail": "validate · plan · apply",
+        "kind": "edge",
+        "icon": "pipeline",
+        "what": "Runs validate on every branch; plan on the default branch; apply, app-deploy, ingest and destroy are released by hand.",
+        "why": "The credentials' subject is pinned to the default branch, so only pipelines on that branch can authenticate.",
+        "identity": "Workload identity federation (OIDC)"
+      }
+    ],
+    "groups": [
+      {
+        "label": "ai-spoke-subnet · 10.2.0.0/24",
+        "nodes": [
+          {
+            "id": "pe-ai",
+            "name": "pe · AI Services",
+            "kind": "data",
+            "icon": "private-endpoint",
+            "resource": "azurerm_private_endpoint",
+            "what": "Private endpoint for the AI Services account, with the privatelink.openai.azure.com DNS zone linked to the VNet.",
+            "why": "The private endpoints and private DNS zones give the AI account and the document store addresses inside the VNet, the first step to taking them off the public internet."
+          },
+          {
+            "id": "pe-blob",
+            "name": "pe · Blob Storage",
+            "kind": "data",
+            "icon": "private-endpoint",
+            "resource": "azurerm_private_endpoint",
+            "what": "Private endpoint for the storage account's blob service, with the privatelink.blob.core.windows.net DNS zone.",
+            "why": "The private endpoints and private DNS zones give the AI account and the document store addresses inside the VNet, the first step to taking them off the public internet."
+          }
+        ]
+      },
+      {
+        "outside_vnet": true,
+        "nodes": [
+          {
+            "id": "web",
+            "name": "Azure App Service",
+            "detail": "FastAPI · Python 3.12",
+            "kind": "app",
+            "icon": "app",
+            "resource": "azurerm_linux_web_app",
+            "what": "Serves the chat API and UI. For each question it retrieves the top 5 chunks and asks the model to answer only from them, citing sources as [1], [2].",
+            "why": "Its system-assigned managed identity calls Azure OpenAI and AI Search, so the app holds no API keys.",
+            "sku": "B1 Linux plan",
+            "identity": "Managed identity: Cognitive Services OpenAI User; Search Index Data Reader",
+            "cost": ""
+          },
+          {
+            "id": "search",
+            "name": "Azure AI Search",
+            "detail": "hybrid index",
+            "kind": "data",
+            "icon": "search",
+            "resource": "azurerm_search_service",
+            "what": "Holds the documents index and returns chunks by keyword match plus vector similarity.",
+            "why": "Hybrid search finds both exact terms and meaning.",
+            "sku": "standard · semantic search free",
+            "network": "Public network access enabled; shared private link to blob storage",
+            "identity": "Entra-only auth (local authentication off)",
+            "cost": ""
+          },
+          {
+            "id": "openai",
+            "name": "Azure OpenAI",
+            "detail": "gpt-4o · text-embedding-3-small",
+            "kind": "data",
+            "icon": "ai",
+            "resource": "azurerm_cognitive_account",
+            "what": "An AI Services account with a gpt-4o deployment for answers and a text-embedding-3-small deployment for embeddings, behind a content-filter policy.",
+            "why": "gpt-4o and text-embedding-3-small run inside the same Azure tenant, so the app reaches them with its managed identity and an RBAC role, behind a content-filter policy, with no API key.",
+            "sku": "S0 · GlobalStandard, capacity 5 per deployment",
+            "network": "Private endpoint in ai-spoke-subnet",
+            "identity": "Cognitive Services OpenAI User for the web app and app SP",
+            "cost": ""
+          },
+          {
+            "id": "blob",
+            "name": "Azure Blob Storage",
+            "detail": "documents · processed",
+            "kind": "data",
+            "icon": "storage",
+            "resource": "azurerm_storage_account",
+            "what": "Holds uploaded documents (.pdf, .docx, .txt, .md) in the documents container.",
+            "why": "Documents are uploaded to one container and the ingest job reads from there; chunk IDs come from the file name, so re-running ingestion overwrites instead of duplicating.",
+            "sku": "Standard LRS",
+            "network": "Private endpoint in ai-spoke-subnet; public network access enabled",
+            "identity": "Storage Blob Data Contributor for the app SP",
+            "cost": ""
+          }
+        ]
+      }
+    ],
+    "flows": [
+      {
+        "from": "users",
+        "to": "web",
+        "label": "HTTPS",
+        "text": "A user asks a question in the web app."
+      },
+      {
+        "from": "web",
+        "to": "entra",
+        "label": "token",
+        "text": "The web app signs in with its managed identity. It holds no API keys."
+      },
+      {
+        "from": "web",
+        "to": "search",
+        "label": "hybrid search",
+        "text": "It embeds the question and runs hybrid keyword and vector search over the documents index."
+      },
+      {
+        "from": "web",
+        "to": "openai",
+        "label": "answer",
+        "text": "gpt-4o answers only from the retrieved chunks, citing sources. If the documents don't contain the answer, it says so."
+      },
+      {
+        "from": "blob",
+        "to": "search",
+        "label": "ingest",
+        "text": "The ingest job reads documents from Blob Storage, chunks and embeds them, and writes them to the index."
+      },
+      {
+        "from": "gitlab",
+        "to": "entra",
+        "label": "OIDC",
+        "text": "GitLab mints a short-lived OIDC token per job; Entra ID exchanges it only for the default branch. No secret is stored."
+      }
+    ],
+    "selected": "web"
+  },
   "highlights": [
     "GitLab CI/CD signs in to Azure with workload identity federation (OIDC)",
     "No API keys: every service call uses Entra ID and RBAC",
@@ -45,97 +206,46 @@
       "why": "It grants the pipeline its access, so letting the pipeline rewrite it would be circular."
     }
   ],
-  "scalability": "Retrieval-augmented generation scales with App Service scale-out, AI Search replicas and partitions, Azure OpenAI capacity).",
-  "cost_monthly_gbp": 210,
-  "budget_monthly_gbp": 300,
-  "cost_biggest_line": "Azure AI Search, £189",
-  "pipeline": { "host": "gitlab", "url": "https://gitlab.com/cypher04-group/azure_ai_assistant", "stages": ["validate", "plan", "apply", "app-deploy", "ingest", "destroy"] },
-  "monitoring": { "image": "docs/<your-screenshot>.png", "alt": "<what the screenshot shows, 20–300 chars>", "caption": "Coming soon" },
-  "checks": [
-    { "check": "terraform fmt · validate", "result": "Passed", "pass": true }
-  ],
+  "scalability": "Each tier scales on its own without code changes: scale the App Service plan up from B1 and out to more instances, add AI Search replicas for more queries and partitions for more documents, and raise the capacity of the gpt-4o and embedding deployments, which run at 5 today.",
+  "cost_monthly_gbp": 0,
   "facts": [
-    { "label": "Pattern", "value": "Retrieval-augmented generation", "note": "question → search → grounded answer" }
+    {
+      "label": "Pattern",
+      "value": "RAG",
+      "note": "Answers only from your documents"
+    },
+    {
+      "label": "Models",
+      "value": "gpt-4o",
+      "note": "text-embedding-3-small for search"
+    },
+    {
+      "label": "Stacks",
+      "value": "3",
+      "note": "Separate Terraform state"
+    },
+    {
+      "label": "API keys",
+      "value": "None",
+      "note": "Entra ID and RBAC only"
+    }
   ],
-
-  "code": {
-  "host": "gitlab",
-  "url": "https://gitlab.com/cypher04-group/azure_ai_assistant",
-  "public": true
+  "pipeline": {
+    "host": "gitlab",
+    "url": "https://gitlab.com/cypher04-group/azure_ai_assistant",
+    "stages": [
+      "validate",
+      "plan",
+      "apply",
+      "app-deploy",
+      "ingest",
+      "destroy"
+    ]
   },
-  "status": "Shipped",
-
-  "architecture": {
-    "entry": "Users · HTTPS",
-    "zone": "vnet · private endpoints, no public data access",
-    "groups": [
-      {
-        "label": "Web app",
-        "nodes": [
-          {
-            "id": "web",
-            "name": "Azure App Service",
-            "detail": "Python web app · managed identity",
-            "kind": "app",
-            "icon": "app",
-            "resource": "azurerm_linux_web_app",
-            "what": "Serves the assistant. It takes a question, finds the matching passages, and asks the model to answer only from them, citing its sources.",
-            "why": "It signs in to every service with its managed identity, so there are no API keys in the app or its settings."
-          }
-        ]
-      },
-      {
-        "label": "Retrieval and generation",
-        "note": "question → search → grounded answer with citations",
-        "nodes": [
-          {
-            "id": "search",
-            "name": "Azure AI Search",
-            "detail": "hybrid keyword + vector index",
-            "kind": "data",
-            "icon": "search",
-            "resource": "azurerm_search_service",
-            "what": "Holds a chunked index of the documents and returns the best passages for each question, using keyword and vector search together.",
-            "why": "Hybrid search finds both exact terms and meaning, so the model gets the right passages to answer from."
-          },
-          {
-            "id": "openai",
-            "name": "Azure OpenAI",
-            "detail": "chat + embeddings · Entra ID only",
-            "kind": "data",
-            "icon": "ai",
-            "resource": "azurerm_cognitive_account",
-            "what": "Creates the embeddings for the index and writes the answer from the retrieved passages.",
-            "why": "The model stays inside Azure and is reached with Entra ID and RBAC, never with a key."
-          },
-          {
-            "id": "blob",
-            "name": "Azure Blob Storage",
-            "detail": "source documents · private endpoint",
-            "kind": "data",
-            "icon": "storage",
-            "resource": "azurerm_storage_account",
-            "what": "Stores the source documents that are chunked and indexed.",
-            "why": "The documents never leave your own storage account, and it is reachable only over a private endpoint."
-          }
-        ]
-      },
-      {
-        "label": "Identity and network",
-        "nodes": [
-          {
-            "id": "entra",
-            "name": "Entra ID",
-            "detail": "RBAC · OIDC for GitLab CI/CD",
-            "kind": "edge",
-            "icon": "identity",
-            "what": "Signs in the web app, the ingestion job and the pipeline. GitLab CI/CD gets a short-lived token per job through workload identity federation.",
-            "why": "No Azure secret is stored in GitLab or the repo, and each identity holds only the roles it needs."
-          }
-          
-        ]
-      }
-    ],
-    "selected": "web"
-  }
+  "code": {
+    "host": "gitlab",
+    "url": "https://gitlab.com/cypher04-group/azure_ai_assistant",
+    "public": true
+  },
+  "status": "Shipped"
 }
