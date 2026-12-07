@@ -98,7 +98,7 @@
             "why": "Its system-assigned managed identity calls Azure OpenAI and AI Search, so the app holds no API keys.",
             "sku": "B1 Linux plan",
             "identity": "Managed identity: Cognitive Services OpenAI User; Search Index Data Reader",
-            "cost": ""
+            "cost": "£10 a month (B1 plan)"
           },
           {
             "id": "search",
@@ -112,7 +112,7 @@
             "sku": "standard · semantic search free",
             "network": "Public network access enabled; shared private link to blob storage",
             "identity": "Entra-only auth (local authentication off)",
-            "cost": ""
+            "cost": "£189 a month (standard)"
           },
           {
             "id": "openai",
@@ -207,7 +207,8 @@
     }
   ],
   "scalability": "Each tier scales on its own without code changes: scale the App Service plan up from B1 and out to more instances, add AI Search replicas for more queries and partitions for more documents, and raise the capacity of the gpt-4o and embedding deployments, which run at 5 today.",
-  "cost_monthly_gbp": 0,
+  "cost_monthly_gbp": 212,
+  "cost_biggest_line": "Azure AI Search (standard), £189",
   "facts": [
     {
       "label": "Pattern",
